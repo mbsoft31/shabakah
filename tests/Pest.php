@@ -26,7 +26,7 @@ if ($databaseSupportsSqlite) {
 
     $schema = $capsule->schema();
 
-    foreach (['clusters', 'graph_snapshots', 'project_paper', 'papers', 'projects'] as $table) {
+    foreach (['summaries', 'clusters', 'graph_snapshots', 'project_paper', 'papers', 'projects'] as $table) {
         if ($schema->hasTable($table)) {
             $schema->drop($table);
         }
@@ -95,6 +95,17 @@ if ($databaseSupportsSqlite) {
         $table->unsignedInteger('cluster_index');
         $table->json('paper_ids');
         $table->json('metrics')->nullable();
+        $table->timestamps();
+    });
+
+    $schema->create('summaries', function (Blueprint $table): void {
+        $table->id();
+        $table->string('summarizable_type');
+        $table->unsignedBigInteger('summarizable_id');
+        $table->string('lang', 5);
+        $table->string('title')->nullable();
+        $table->text('summary')->nullable();
+        $table->json('meta')->nullable();
         $table->timestamps();
     });
 }

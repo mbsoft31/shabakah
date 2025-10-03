@@ -2,29 +2,36 @@
 namespace Shabakah\Laravel\Console;
 
 use Illuminate\Console\Command;
-use Shabakah\Domain\Models\GraphSnapshot;
 use Illuminate\Support\Facades\Storage;
+use InvalidArgumentException;
+use RuntimeException;
+use Shabakah\Application\Exports\SnapshotExportService;
+use Shabakah\Domain\Models\GraphSnapshot;
 
 class ExportGraphCommand extends Command
 {
     protected $signature = 'shabakah:export {snapshot : Snapshot ID} {--format=graphml}';
-    protected $description = 'Export a graph snapshot to storage (stub).';
+    protected $description = 'Export a graph snapshot to storage.';
 
-    public function handle(): int
+    public function handle(SnapshotExportService $exporter): int
     {
-        $snapshot = GraphSnapshot::findOrFail((int) $this->argument('snapshot'));
+        $snapshot = GraphSnapshot::with(['project.papers', 'clusters'])->findOrFail((int) $this->argument('snapshot'));
         $format = (string) $this->option('format');
-        $filename = "shabakah_snapshot_{$snapshot->id}.{$format}";
         $disk = config('shabakah.exports.disk', 'local');
 
-        // Stub export: write minimal JSON/GraphML placeholder
-        $payload = json_encode(['stats' => $snapshot->stats, 'format' => $format], JSON_PRETTY_PRINT);
-        Storage::disk($disk)->put($filename, $payload);
+        try {
+            $artifact = $exporter->generate($snapshot, $format);
+        } catch (InvalidArgumentException|RuntimeException $e) {
+            $this->error($e->getMessage());
+            return 1;
+        }
 
-        $snapshot->export_path = $filename;
+        Storage::disk($disk)->put($artifact->filename, $artifact->contents);
+
+        $snapshot->export_path = $artifact->filename;
         $snapshot->save();
 
-        $this->info("Exported snapshot to {$filename} on disk '{$disk}'.");
+        $this->info("Exported snapshot to {$artifact->filename} ({$artifact->description}) on disk '{$disk}'.");
         return 0;
     }
 }

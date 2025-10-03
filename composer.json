@@ -14,7 +14,9 @@
     "psr/log": "^3.0",
     "scholarly/providers": "^1.0",
     "symfony/http-client": "^7.3",
-    "nyholm/psr7": "^1.8"
+    "nyholm/psr7": "^1.8",
+    "ext-zip": "*",
+    "ext-dom": "*"
   },
   "autoload": {
     "psr-4": {
