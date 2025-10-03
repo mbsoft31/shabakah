@@ -27,6 +27,7 @@ class GraphService
         $communityResult = $this->analytics->detectCommunities($graph, ['algo' => 'louvain']);
         $communities = $communityResult['clusters'] ?? [];
         $modularity = $communityResult['modularity'] ?? null;
+        $gaps = $this->analytics->computeGapsAndTrends($graph);
 
         $stats = [
             'nodes' => $graph->nodesCount,
@@ -38,10 +39,15 @@ class GraphService
             $stats['modularity'] = $modularity;
         }
 
+        if (! empty($gaps)) {
+            $stats['gaps'] = $gaps;
+        }
+
         $snapshot = GraphSnapshot::create([
             'project_id' => $project->id,
             'type' => $type,
             'stats' => $stats,
+            'modularity_score' => $modularity,
         ]);
 
         foreach ($communities as $i => $cluster) {

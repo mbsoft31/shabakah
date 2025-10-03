@@ -57,7 +57,30 @@ test('detectCommunities runs Louvain-style grouping and reports modularity', fun
         $signatures[] = implode(',', $members);
     }
 
-    expect($signatures)->toContain('A,B,C');
-    expect($signatures)->toContain('D,E');
-    expect($result['modularity'])->toBeGreaterThan(0);
+expect($signatures)->toContain('A,B,C');
+expect($signatures)->toContain('D,E');
+expect($result['modularity'])->toBeGreaterThan(0);
+});
+
+test('computeGapsAndTrends surfaces bridges and isolates', function () {
+    $adapter = new AlgorithmsAdapter();
+
+    $graph = new GraphDTO(
+        nodesCount: 5,
+        edgesCount: 5,
+        nodes: ['A', 'B', 'C', 'D', 'E'],
+        edges: [
+            ['from' => 'A', 'to' => 'B'],
+            ['from' => 'B', 'to' => 'A'],
+            ['from' => 'B', 'to' => 'C'],
+            ['from' => 'C', 'to' => 'B'],
+            ['from' => 'C', 'to' => 'D'],
+        ],
+    );
+
+    $gaps = $adapter->computeGapsAndTrends($graph, ['limit' => 3]);
+
+    expect($gaps['bridges'])->toHaveKey('C');
+    expect($gaps['isolated_nodes'])->toContain('E');
+    expect($gaps['high_influence_low_degree'])->toBeArray();
 });

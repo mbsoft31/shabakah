@@ -59,7 +59,53 @@ class AlgorithmsAdapter implements GraphAnalytics
 
     public function computeGapsAndTrends(GraphDTO $graph, array $opts = []): array
     {
-        return [];
+        $graphInstance = $this->buildGraph($graph);
+
+        $pagerank = $this->computePagerank($graphInstance, $opts['pagerank'] ?? []);
+        $degree = $this->computeDegree($graphInstance, ['mode' => DegreeCentrality::TOTAL_DEGREE]);
+        $betweenness = $this->computeBetweenness($graphInstance);
+
+        $limit = max(1, (int) ($opts['limit'] ?? 5));
+        $lowDegreeThreshold = (float) ($opts['low_degree_threshold'] ?? 1.0);
+
+        $bridges = array_slice($betweenness, 0, $limit, true);
+
+        $avgRank = $pagerank !== [] ? array_sum($pagerank) / count($pagerank) : 0.0;
+        $emerging = [];
+
+        foreach ($pagerank as $node => $rank) {
+            $deg = $degree[$node] ?? 0.0;
+
+            if ($deg <= $lowDegreeThreshold && $rank >= $avgRank) {
+                $emerging[$node] = [
+                    'pagerank' => $rank,
+                    'degree' => $deg,
+                ];
+            }
+
+            if (count($emerging) >= $limit) {
+                break;
+            }
+        }
+
+        $isolated = [];
+        foreach (array_reverse($degree, true) as $node => $deg) {
+            if ($deg > 0.0) {
+                continue;
+            }
+
+            $isolated[] = $node;
+
+            if (count($isolated) >= $limit) {
+                break;
+            }
+        }
+
+        return [
+            'bridges' => $bridges,
+            'high_influence_low_degree' => $emerging,
+            'isolated_nodes' => $isolated,
+        ];
     }
 
     private function buildGraph(GraphDTO $graph): GraphInterface
