@@ -4,14 +4,17 @@
   "type": "library",
   "license": "MIT",
   "require": {
-    "php": "^8.2",
+    "php": "^8.3",
     "illuminate/support": "^12.0",
     "illuminate/database": "^12.0",
     "illuminate/queue": "^12.0",
     "illuminate/bus": "^12.0",
     "illuminate/cache": "^12.0",
     "nesbot/carbon": "^3.0",
-    "psr/log": "^3.0"
+    "psr/log": "^3.0",
+    "scholarly/providers": "^1.0",
+    "symfony/http-client": "^7.3",
+    "nyholm/psr7": "^1.8"
   },
   "autoload": {
     "psr-4": {
@@ -31,6 +34,15 @@
       "aliases": {
         "Shabakah": "Shabakah\\Laravel\\Facades\\Shabakah"
       }
+    }
+  },
+  "require-dev": {
+    "pestphp/pest": "^2.34",
+    "pestphp/pest-plugin-type-coverage": "^2.0"
+  },
+  "config": {
+    "allow-plugins": {
+      "pestphp/pest-plugin": true
     }
   }
 }
