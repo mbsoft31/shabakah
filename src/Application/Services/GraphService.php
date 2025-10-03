@@ -24,16 +24,24 @@ class GraphService
 
         $graph = $this->builder->buildCitationGraph(iterator_to_array($edges));
         $metrics = $this->analytics->computeCentralities($graph, ['algo' => 'pagerank']);
-        $communities = $this->analytics->detectCommunities($graph, ['algo' => 'louvain']);
+        $communityResult = $this->analytics->detectCommunities($graph, ['algo' => 'louvain']);
+        $communities = $communityResult['clusters'] ?? [];
+        $modularity = $communityResult['modularity'] ?? null;
+
+        $stats = [
+            'nodes' => $graph->nodesCount,
+            'edges' => $graph->edgesCount,
+            'pagerank_top' => array_slice($metrics->pagerank, 0, 20, true),
+        ];
+
+        if ($modularity !== null) {
+            $stats['modularity'] = $modularity;
+        }
 
         $snapshot = GraphSnapshot::create([
             'project_id' => $project->id,
             'type' => $type,
-            'stats' => [
-                'nodes' => $graph->nodesCount,
-                'edges' => $graph->edgesCount,
-                'pagerank_top' => array_slice($metrics->pagerank, 0, 20, true),
-            ],
+            'stats' => $stats,
         ]);
 
         foreach ($communities as $i => $cluster) {
