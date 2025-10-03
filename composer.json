@@ -1,0 +1,36 @@
+{
+  "name": "nexus-scholar/shabakah",
+  "description": "Graph-powered scholarly discovery for Laravel apps (projects, queries, papers, citation networks, analytics, LLM).",
+  "type": "library",
+  "license": "MIT",
+  "require": {
+    "php": "^8.2",
+    "illuminate/support": "^12.0",
+    "illuminate/database": "^12.0",
+    "illuminate/queue": "^12.0",
+    "illuminate/bus": "^12.0",
+    "illuminate/cache": "^12.0",
+    "nesbot/carbon": "^3.0",
+    "psr/log": "^3.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "Shabakah\\": "src/"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "Shabakah\\Tests\\": "tests/"
+    }
+  },
+  "extra": {
+    "laravel": {
+      "providers": [
+        "Shabakah\\Laravel\\ShabakahServiceProvider"
+      ],
+      "aliases": {
+        "Shabakah": "Shabakah\\Laravel\\Facades\\Shabakah"
+      }
+    }
+  }
+}
