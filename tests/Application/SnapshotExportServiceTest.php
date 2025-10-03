@@ -138,14 +138,14 @@ it('generates graphml and gexf exports with node metadata', function (): void {
     $exporter = new SnapshotExportService();
 
     $graphml = $exporter->generate($snapshot, 'graphml');
-    expect($graphml->format)->toBe('graphml');
-    expect($graphml->contents)->toContain('<graphml');
-    expect($graphml->contents)->toContain('Export Paper 1');
+    expect($graphml->format)->toBe('graphml')
+        ->and($graphml->contents)->toContain('<graphml')
+        ->and($graphml->contents)->toContain('Export Paper 1');
 
     $gexf = $exporter->generate($snapshot, 'gexf');
-    expect($gexf->format)->toBe('gexf');
-    expect($gexf->contents)->toContain('<gexf');
-    expect($gexf->contents)->toContain('Export Paper 2');
+    expect($gexf->format)->toBe('gexf')
+        ->and($gexf->contents)->toContain('<gexf')
+        ->and($gexf->contents)->toContain('Export Paper 2');
 });
 
 it('renders cytoscape json shape with clusters and analysis metadata', function (): void {
@@ -154,11 +154,11 @@ it('renders cytoscape json shape with clusters and analysis metadata', function 
 
     $artifact = $exporter->generate($snapshot, 'cytoscape');
     $json = json_decode($artifact->contents, true);
-    expect($artifact->format)->toBe('cytoscape');
-    expect($json['project']['name'])->toBe('Export Project');
-    expect($json['snapshot']['modularity'])->toBe(0.42);
-    expect($json['elements']['nodes'])->toHaveCount(3);
-    expect($json['clusters'][0]['labels']['en'] ?? null)->toBe('Cluster Label');
+    expect($artifact->format)->toBe('cytoscape')
+        ->and($json['project']['name'])->toBe('Export Project')
+        ->and($json['snapshot']['modularity'])->toBe(0.42)
+        ->and($json['elements']['nodes'])->toHaveCount(3)
+        ->and($json['clusters'][0]['labels']['en'] ?? null)->toBe('Cluster Label');
 });
 
 it('creates csv archive with papers, edges, and clusters sheets', function (): void {
@@ -180,9 +180,9 @@ it('creates csv archive with papers, edges, and clusters sheets', function (): v
     $zip->close();
     @unlink($temp);
 
-    expect($papers)->toContain('Export Paper 1');
-    expect($edges)->toContain('EXP2');
-    expect($clusters)->toContain('Cluster Label');
+    expect($papers)->toContain('Export Paper 1')
+        ->and($edges)->toContain('EXP2')
+        ->and($clusters)->toContain('Cluster Label');
 });
 
 it('produces bibtex entries for snapshot papers', function (): void {
@@ -191,7 +191,7 @@ it('produces bibtex entries for snapshot papers', function (): void {
 
     $artifact = $exporter->generate($snapshot, 'bibtex');
 
-    expect($artifact->format)->toBe('bibtex');
-    expect($artifact->contents)->toContain('@article');
-    expect($artifact->contents)->toContain('Export Paper 3');
+    expect($artifact->format)->toBe('bibtex')
+        ->and($artifact->contents)->toContain('@article')
+        ->and($artifact->contents)->toContain('Export Paper 3');
 });

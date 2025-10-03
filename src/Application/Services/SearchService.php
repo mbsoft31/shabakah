@@ -4,6 +4,7 @@ namespace Shabakah\Application\Services;
 use Shabakah\Domain\Contracts\ScholarlyGateway;
 use Shabakah\Domain\Contracts\PaperRepository;
 use Shabakah\Domain\Contracts\ProjectRepository;
+use Illuminate\Support\Carbon;
 use Shabakah\Domain\Models\SavedQuery;
 
 class SearchService
@@ -23,12 +24,12 @@ class SearchService
             'name' => $queryName,
             'params' => $params,
             'total_results' => count($items),
-            'last_ran_at' => now(),
+            'last_ran_at' => Carbon::now(),
         ]);
 
         foreach ($items as $dto) {
             $paper = $this->papers->upsertFromDTO($dto);
-            $project->papers()->syncWithoutDetaching([$paper->id => ['added_at' => now()]]);
+            $project->papers()->syncWithoutDetaching([$paper->id => ['added_at' => Carbon::now()]]);
         }
 
         return $saved;

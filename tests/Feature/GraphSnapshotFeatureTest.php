@@ -84,21 +84,21 @@ test('graph snapshot pipeline persists metrics, clusters, and insights', functio
     $snapshot = $service->buildSnapshot($project);
     $snapshot->refresh();
 
-    expect(GraphSnapshot::count())->toBe(1);
-    expect($snapshot->modularity_score)->not->toBeNull();
+    expect(GraphSnapshot::count())->toBe(1)
+        ->and($snapshot->modularity_score)->not->toBeNull();
 
     $stats = $snapshot->stats;
-    expect($stats['nodes'])->toBe(5);
-    expect($stats['edges'])->toBe(count($edges));
-    expect($stats['pagerank_top'])->not->toBeEmpty();
-    expect($stats['gaps'])->toBeArray();
-    expect($stats['gaps']['bridges'])->not->toBeEmpty();
+    expect($stats['nodes'])->toBe(5)
+        ->and($stats['edges'])->toBe(count($edges))
+        ->and($stats['pagerank_top'])->not->toBeEmpty()
+        ->and($stats['gaps'])->toBeArray()
+        ->and($stats['gaps']['bridges'])->not->toBeEmpty();
 
     $clusters = Cluster::where('graph_snapshot_id', $snapshot->id)
         ->orderBy('cluster_index')
         ->get();
 
-    expect($clusters)->toHaveCount(2);
-    expect($clusters[0]->paper_ids)->toEqual(['W1', 'W2', 'W3']);
-    expect($clusters[1]->paper_ids)->toEqual(['W4', 'W5']);
+    expect($clusters)->toHaveCount(2)
+        ->and($clusters[0]->paper_ids)->toEqual(['W1', 'W2', 'W3'])
+        ->and($clusters[1]->paper_ids)->toEqual(['W4', 'W5']);
 });

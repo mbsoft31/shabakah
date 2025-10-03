@@ -16,6 +16,9 @@ class GatewayRouter implements ScholarlyGateway
 {
     private const CACHE_PREFIX = 'shabakah:scholarly';
     private const DEFAULT_CACHE_SECONDS = 600;
+    private const DEFAULT_RETRY_ATTEMPTS = 3;
+    private const DEFAULT_RETRY_DELAY_MS = 150;
+    private const DEFAULT_RETRY_JITTER_MS = 150;
     private const WORK_FIELDS = [
         'id',
         'title',
@@ -46,6 +49,12 @@ class GatewayRouter implements ScholarlyGateway
 
     private bool $cacheAvailable;
 
+    private int $retryAttempts;
+
+    private int $retryDelayMs;
+
+    private int $retryJitterMs;
+
     /** @param array<string, mixed> $config */
     public function __construct(private array $config = [], ?AdapterFactory $factory = null)
     {
@@ -53,6 +62,9 @@ class GatewayRouter implements ScholarlyGateway
         $this->enabledProviders = $this->resolveEnabledProviders($config);
         $this->factory = $factory ?? AdapterFactory::make($this->buildFactoryConfig($config));
         $this->cacheAvailable = class_exists(Cache::class);
+        $this->retryAttempts = $this->resolveRetryAttempts($config);
+        $this->retryDelayMs = $this->resolveRetryDelay($config);
+        $this->retryJitterMs = $this->resolveRetryJitter($config);
     }
 
     public function searchWorks(array $params): iterable
@@ -87,10 +99,8 @@ class GatewayRouter implements ScholarlyGateway
 
         return $this->rememberDto($cacheKey, function () use ($adapter, $adapterName, $id): ?PaperDTO {
             try {
-                $work = $adapter->getWorkById($id);
-            } catch (Throwable $e) {
-                $this->report($e, 'work', $adapterName, ['id' => $id]);
-
+                $work = $this->callWithRetry('work', $adapterName, fn () => $adapter->getWorkById($id), ['id' => $id]);
+            } catch (Throwable) {
                 return null;
             }
 
@@ -244,30 +254,40 @@ class GatewayRouter implements ScholarlyGateway
             $query = Query::from($payload);
 
             try {
-                foreach ($adapter->searchWorks($query) as $work) {
-                    if (! is_array($work)) {
-                        continue;
+                $works = $this->callWithRetry('search', $provider, function () use ($adapter, $query): array {
+                    $collection = [];
+
+                    foreach ($adapter->searchWorks($query) as $work) {
+                        $collection[] = $work;
                     }
 
-                    $dto = $this->mapWorkToDto($work);
+                    return $collection;
+                }, ['params' => $payload]);
+            } catch (Throwable) {
+                continue;
+            }
 
-                    if ($dto === null) {
-                        continue;
-                    }
-
-                    if (! $this->markUnique($dto, $seen)) {
-                        continue;
-                    }
-
-                    $results[] = $dto;
-                    $remaining--;
-
-                    if ($remaining <= 0) {
-                        break 2;
-                    }
+            foreach ($works as $work) {
+                if (! is_array($work)) {
+                    continue;
                 }
-            } catch (Throwable $e) {
-                $this->report($e, 'search', $provider, ['params' => $params]);
+
+                $dto = $this->mapWorkToDto($work);
+
+                if ($dto === null) {
+                    continue;
+                }
+
+                if (! $this->markUnique($dto, $seen)) {
+                    continue;
+                }
+
+                $results[] = $dto;
+                $remaining--;
+
+                if ($remaining <= 0) {
+                    break 2;
+                }
             }
         }
 
@@ -282,7 +302,12 @@ class GatewayRouter implements ScholarlyGateway
             return [];
         }
 
-        $index = $this->buildWorkIndex($adapter, $openAlexIds);
+        try {
+            $index = $this->callWithRetry('works.index', 'openalex', fn () => $this->buildWorkIndex($adapter, $openAlexIds), ['ids' => $openAlexIds]);
+        } catch (Throwable) {
+            return [];
+        }
+
         $edges = [];
         $seen = [];
         $queryPayload = Query::from([
@@ -292,348 +317,58 @@ class GatewayRouter implements ScholarlyGateway
 
         foreach ($openAlexIds as $sourceId) {
             try {
-                $paginator = $adapter->listReferences($sourceId, $queryPayload);
+                $references = $this->callWithRetry('references', 'openalex', function () use ($adapter, $sourceId, $queryPayload): array {
+                    $items = [];
 
-                foreach ($paginator as $reference) {
-                    if (! is_array($reference)) {
-                        continue;
+                    foreach ($adapter->listReferences($sourceId, $queryPayload) as $reference) {
+                        $items[] = $reference;
                     }
 
-                    $targetId = $this->extractOpenAlexId($reference);
+                    return $items;
+                }, ['source' => $sourceId]);
+            } catch (Throwable) {
+                continue;
+            }
 
-                    if ($targetId !== null && isset($index[$targetId])) {
-                        $target = $index[$targetId];
-                    } else {
-                        $doi = $this->extractDoi($reference);
-
-                        if ($doi === null || ! isset($index[$doi])) {
-                            continue;
-                        }
-
-                        $target = $index[$doi];
-                    }
-
-                    $index[$sourceId] ??= $sourceId;
-
-                    if ($target === $sourceId) {
-                        continue;
-                    }
-
-                    $edgeKey = $sourceId . '>' . $target;
-
-                    if (isset($seen[$edgeKey])) {
-                        continue;
-                    }
-
-                    $seen[$edgeKey] = true;
-
-                    $edges[] = [
-                        'from' => $sourceId,
-                        'to' => $target,
-                    ];
+            foreach ($references as $reference) {
+                if (! is_array($reference)) {
+                    continue;
                 }
-            } catch (Throwable $e) {
-                $this->report($e, 'citations', 'openalex', ['id' => $sourceId]);
+
+                $targetId = $this->extractOpenAlexId($reference);
+
+                if ($targetId !== null && isset($index[$targetId])) {
+                    $target = $index[$targetId];
+                } else {
+                    $doi = $this->extractDoi($reference);
+
+                    if ($doi === null || ! isset($index[$doi])) {
+                        continue;
+                    }
+
+                    $target = $index[$doi];
+                }
+
+                $index[$sourceId] ??= $sourceId;
+
+                if ($target === $sourceId) {
+                    continue;
+                }
+
+                $key = $sourceId . '>' . $target;
+
+                if (isset($seen[$key])) {
+                    continue;
+                }
+
+                $seen[$key] = true;
+                $edges[] = ['from' => $sourceId, 'to' => $target];
             }
         }
 
         return $edges;
     }
 
-    private function adapter(string $name): ?ScholarlyDataSource
-    {
-        try {
-            return $this->factory->adapter($name);
-        } catch (Throwable $e) {
-            $this->report($e, 'adapter', $name);
-
-            return null;
-        }
-    }
-
-    /**
-     * @param array<string, mixed> $params
-     * @return array<string, mixed>
-     */
-    private function buildQueryPayload(array $params, int $limit): array
-    {
-        $payload = [
-            'limit' => $limit,
-            'fields' => $this->resolveFields($params['fields'] ?? null),
-        ];
-
-        if (array_key_exists('q', $params)) {
-            $payload['q'] = $params['q'] !== null ? (string) $params['q'] : null;
-        }
-
-        if (array_key_exists('year', $params)) {
-            $payload['year'] = $params['year'] !== null ? (string) $params['year'] : null;
-        }
-
-        if (array_key_exists('cursor', $params)) {
-            $payload['cursor'] = $params['cursor'] !== null ? (string) $params['cursor'] : null;
-        }
-
-        if (array_key_exists('offset', $params)) {
-            $payload['offset'] = is_numeric($params['offset']) ? (int) $params['offset'] : null;
-        }
-
-        if (array_key_exists('open_access', $params)) {
-            $payload['openAccess'] = $this->toBool($params['open_access']);
-        }
-
-        if (array_key_exists('openAccess', $params)) {
-            $payload['openAccess'] = $this->toBool($params['openAccess']);
-        }
-
-        if (array_key_exists('min_citations', $params)) {
-            $payload['minCitations'] = is_numeric($params['min_citations']) ? (int) $params['min_citations'] : null;
-        }
-
-        if (array_key_exists('max_citations', $params)) {
-            $payload['maxCitations'] = is_numeric($params['max_citations']) ? (int) $params['max_citations'] : null;
-        }
-
-        if (array_key_exists('venue_ids', $params)) {
-            $payload['venueIds'] = is_array($params['venue_ids']) ? array_values($params['venue_ids']) : [(string) $params['venue_ids']];
-        }
-
-        $knownKeys = [
-            'q',
-            'year',
-            'limit',
-            'cursor',
-            'offset',
-            'open_access',
-            'openAccess',
-            'min_citations',
-            'max_citations',
-            'venue_ids',
-            'fields',
-        ];
-
-        $raw = array_diff_key($params, array_flip($knownKeys));
-
-        if ($raw !== []) {
-            $payload['raw'] = $raw;
-        }
-
-        return $payload;
-    }
-
-    private function resolveFields(mixed $fields): array
-    {
-        if (is_array($fields) && $fields !== []) {
-            $clean = [];
-
-            foreach ($fields as $field) {
-                $field = trim((string) $field);
-
-                if ($field !== '') {
-                    $clean[] = strtolower($field);
-                }
-            }
-
-            if ($clean !== []) {
-                return array_values(array_unique(array_merge($clean, ['external_ids', 'counts'])));
-            }
-        }
-
-        return self::WORK_FIELDS;
-    }
-
-    private function mapWorkToDto(array $work): ?PaperDTO
-    {
-        $title = isset($work['title']) ? trim((string) $work['title']) : null;
-
-        if ($title === null || $title === '') {
-            return null;
-        }
-
-        $openAlexId = $this->extractOpenAlexId($work);
-        $s2Id = $this->stripProviderId($this->extractExternalId($work, 's2'), 's2');
-        $doi = $this->extractDoi($work);
-        $abstract = isset($work['abstract']) ? (string) $work['abstract'] : null;
-        $year = isset($work['year']) && is_numeric($work['year']) ? (int) $work['year'] : null;
-        $venue = $this->extractVenueName($work['venue'] ?? null);
-        $authors = $this->normalizeAuthors($work['authors'] ?? []);
-        $citationCount = $this->extractCitationCount($work['counts'] ?? null);
-
-        return new PaperDTO(
-            openalex_id: $openAlexId,
-            s2_id: $s2Id,
-            doi: $doi,
-            title: $title,
-            abstract: $abstract,
-            year: $year,
-            venue: $venue,
-            authors: $authors,
-            citation_count: $citationCount,
-            raw: $work,
-        );
-    }
-
-    private function extractVenueName(mixed $venue): ?string
-    {
-        if (is_array($venue)) {
-            $name = $venue['name'] ?? $venue['display_name'] ?? null;
-
-            return $name !== null ? trim((string) $name) ?: null : null;
-        }
-
-        if (is_string($venue)) {
-            $venue = trim($venue);
-
-            return $venue !== '' ? $venue : null;
-        }
-
-        return null;
-    }
-
-    private function normalizeAuthors(mixed $authors): array
-    {
-        if (! is_array($authors)) {
-            return [];
-        }
-
-        $normalized = [];
-
-        foreach ($authors as $author) {
-            if (! is_array($author)) {
-                continue;
-            }
-
-            $entry = [];
-
-            if (isset($author['id'])) {
-                $entry['id'] = $this->stripProviderId((string) $author['id'], 'openalex') ?? (string) $author['id'];
-            }
-
-            if (isset($author['name'])) {
-                $entry['name'] = (string) $author['name'];
-            }
-
-            if (isset($author['orcid'])) {
-                $entry['orcid'] = $author['orcid'];
-            }
-
-            if (isset($author['affiliations']) && is_array($author['affiliations'])) {
-                $entry['affiliations'] = array_values($author['affiliations']);
-            }
-
-            if ($entry !== []) {
-                $normalized[] = $entry;
-            }
-        }
-
-        return $normalized;
-    }
-
-    private function extractCitationCount(mixed $counts): int
-    {
-        if (! is_array($counts)) {
-            return 0;
-        }
-
-        $citations = $counts['citations'] ?? $counts['cited_by'] ?? null;
-
-        return is_numeric($citations) ? max(0, (int) $citations) : 0;
-    }
-
-    private function extractOpenAlexId(array $work): ?string
-    {
-        $candidates = [
-            $work['id'] ?? null,
-            $this->extractExternalId($work, 'openalex'),
-        ];
-
-        foreach ($candidates as $candidate) {
-            $id = $this->stripProviderId($candidate, 'openalex');
-
-            if ($id !== null) {
-                return $id;
-            }
-        }
-
-        return null;
-    }
-
-    private function extractDoi(array $work): ?string
-    {
-        $doi = $this->extractExternalId($work, 'doi');
-
-        return $doi !== null ? Identity::normalizeDoi($doi) : null;
-    }
-
-    private function extractExternalId(array $work, string $key): ?string
-    {
-        $ids = $work['external_ids'] ?? $work['externalIds'] ?? null;
-
-        if (! is_array($ids) || ! array_key_exists($key, $ids)) {
-            return null;
-        }
-
-        $value = $ids[$key];
-
-        return is_string($value) ? $value : null;
-    }
-
-    private function stripProviderId(mixed $value, string $provider): ?string
-    {
-        if (! is_string($value)) {
-            return null;
-        }
-
-        $value = trim($value);
-
-        if ($value === '') {
-            return null;
-        }
-
-        if ($provider === 'openalex') {
-            if (str_starts_with($value, 'https://openalex.org/')) {
-                $value = substr($value, strlen('https://openalex.org/'));
-            }
-        }
-
-        if (str_contains($value, ':')) {
-            $parsed = Identity::parseNs($value);
-
-            if ($parsed['provider'] !== '' && $parsed['provider'] !== $provider) {
-                return null;
-            }
-
-            $value = $parsed['id'];
-        }
-
-        return $value !== '' ? $value : null;
-    }
-
-    /**
-     * @param array<int, string> $workIds
-     * @return array<int, string>
-     */
-    private function normalizeOpenAlexIds(array $workIds): array
-    {
-        $normalized = [];
-
-        foreach ($workIds as $id) {
-            $clean = $this->stripProviderId($id, 'openalex');
-
-            if ($clean !== null) {
-                $normalized[] = $clean;
-            }
-        }
-
-        $normalized = array_values(array_unique($normalized));
-        sort($normalized, SORT_STRING);
-
-        return $normalized;
-    }
-
-    /**
-     * @return array<string, string>
-     */
     private function buildWorkIndex(ScholarlyDataSource $adapter, array $ids): array
     {
         $index = [];
@@ -716,6 +451,35 @@ class GatewayRouter implements ScholarlyGateway
         });
 
         return $items[0] ?? null;
+    }
+
+    private function callWithRetry(string $operation, string $provider, callable $callback, array $context = [])
+    {
+        $attempts = max(1, $this->retryAttempts);
+
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+            try {
+                return $callback();
+            } catch (Throwable $e) {
+                $this->report($e, $operation, $provider, $context + ['attempt' => $attempt]);
+
+                if ($attempt === $attempts) {
+                    throw $e;
+                }
+
+                $delay = $this->retryDelayMs * $attempt;
+
+                if ($this->retryJitterMs > 0) {
+                    $delay += random_int(0, $this->retryJitterMs);
+                }
+
+                if ($delay > 0) {
+                    usleep($delay * 1000);
+                }
+            }
+        }
+
+        return $callback();
     }
 
     /**

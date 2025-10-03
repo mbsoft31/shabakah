@@ -26,7 +26,7 @@ if ($databaseSupportsSqlite) {
 
     $schema = $capsule->schema();
 
-    foreach (['summaries', 'clusters', 'graph_snapshots', 'project_paper', 'papers', 'projects'] as $table) {
+    foreach (['summaries', 'clusters', 'graph_snapshots', 'saved_queries', 'project_paper', 'papers', 'projects'] as $table) {
         if ($schema->hasTable($table)) {
             $schema->drop($table);
         }
@@ -72,6 +72,16 @@ if ($databaseSupportsSqlite) {
         $table->timestamp('added_at')->nullable();
         $table->text('notes')->nullable();
         $table->json('tags')->nullable();
+        $table->timestamps();
+    });
+
+    $schema->create('saved_queries', function (Blueprint $table): void {
+        $table->id();
+        $table->unsignedBigInteger('project_id');
+        $table->string('name');
+        $table->json('params')->nullable();
+        $table->unsignedInteger('total_results')->default(0);
+        $table->timestamp('last_ran_at')->nullable();
         $table->timestamps();
     });
 

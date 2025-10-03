@@ -10,9 +10,9 @@ it("fake driver returns deterministic labels within word limit", function (): vo
     $first = $fake->labelCluster('en', $titles);
     $second = $fake->labelCluster('en', $titles);
 
-    expect($first)->toBe($second);
-    expect(str_word_count($first))->toBeLessThanOrEqual(10);
-    expect(str_starts_with($first, 'EN '))->toBeTrue();
+    expect($first)->toBe($second)
+        ->and(str_word_count($first))->toBeLessThanOrEqual(10)
+        ->and(str_starts_with($first, 'EN '))->toBeTrue();
 });
 
 it("manager null driver respects language when labeling", function (): void {
@@ -20,8 +20,8 @@ it("manager null driver respects language when labeling", function (): void {
 
     $label = $manager->labelCluster('ar', ['Graph attention networks'], ['transformers']);
 
-    expect(str_word_count($label))->toBeLessThanOrEqual(10);
-    expect(str_starts_with($label, 'AR '))->toBeTrue();
+    expect(str_word_count($label))->toBeLessThanOrEqual(10)
+        ->and(str_starts_with($label, 'AR '))->toBeTrue();
 });
 
 it("manager null driver summarizes context into language-marked bullets", function (): void {
@@ -41,7 +41,7 @@ it("manager null driver summarizes context into language-marked bullets", functi
     expect(count($lines))->toBeGreaterThanOrEqual(1);
 
     foreach ($lines as $line) {
-        expect($line)->toStartWith('- (ar) ');
-        expect(strlen($line))->toBeGreaterThan(6);
+        expect($line)->toStartWith('- (ar) ')
+            ->and(strlen($line))->toBeGreaterThan(6);
     }
 });

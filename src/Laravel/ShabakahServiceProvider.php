@@ -4,6 +4,7 @@ namespace Shabakah\Laravel;
 
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Contracts\Support\DeferrableProvider;
 
 use Shabakah\Domain\Contracts\ScholarlyGateway;
@@ -29,7 +30,7 @@ class ShabakahServiceProvider extends ServiceProvider
 
         // Bindings
         $this->app->singleton(ScholarlyGateway::class, function($app){
-            return new GatewayRouter(config('shabakah.providers'));
+            return new GatewayRouter(config('shabakah.providers'), null, Cache::store());
         });
 
         $this->app->singleton(GraphBuilder::class, function($app){

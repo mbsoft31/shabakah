@@ -18,12 +18,12 @@ test('computeCentralities returns sorted metrics from graph algorithms', functio
 
     $metrics = $adapter->computeCentralities($graph);
 
-    expect($metrics->pagerank)->not->toBeEmpty();
-    expect(array_key_first($metrics->degree))->toBe('B');
-    expect($metrics->betweenness['B'] ?? 0)->toBeGreaterThan($metrics->betweenness['A'] ?? 0);
+    expect($metrics->pagerank)->not->toBeEmpty()
+        ->and(array_key_first($metrics->degree))->toBe('B')
+        ->and($metrics->betweenness['B'] ?? 0)->toBeGreaterThan($metrics->betweenness['A'] ?? 0);
     $sum = array_sum($metrics->pagerank);
-    expect($sum)->toBeGreaterThan(0.99);
-    expect($sum)->toBeLessThan(1.01);
+    expect($sum)->toBeGreaterThan(0.99)
+        ->and($sum)->toBeLessThan(1.01);
 });
 
 test('detectCommunities runs Louvain-style grouping and reports modularity', function () {
@@ -57,9 +57,9 @@ test('detectCommunities runs Louvain-style grouping and reports modularity', fun
         $signatures[] = implode(',', $members);
     }
 
-expect($signatures)->toContain('A,B,C');
-expect($signatures)->toContain('D,E');
-expect($result['modularity'])->toBeGreaterThan(0);
+expect($signatures)->toContain('A,B,C')
+    ->and($signatures)->toContain('D,E')
+    ->and($result['modularity'])->toBeGreaterThan(0);
 });
 
 test('computeGapsAndTrends surfaces bridges and isolates', function () {
@@ -80,7 +80,7 @@ test('computeGapsAndTrends surfaces bridges and isolates', function () {
 
     $gaps = $adapter->computeGapsAndTrends($graph, ['limit' => 3]);
 
-    expect($gaps['bridges'])->toHaveKey('C');
-    expect($gaps['isolated_nodes'])->toContain('E');
-    expect($gaps['high_influence_low_degree'])->toBeArray();
+    expect($gaps['bridges'])->toHaveKey('C')
+        ->and($gaps['isolated_nodes'])->toContain('E')
+        ->and($gaps['high_influence_low_degree'])->toBeArray();
 });
